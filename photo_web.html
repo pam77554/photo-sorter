@@ -22,6 +22,7 @@
   nav button.active { background: var(--paper); font-weight: 600; }
   .folderbar { display: flex; gap: 8px; align-items: center; padding: 10px 18px; background: var(--paper);
                border-bottom: 1px solid var(--line); }
+  .folderbar[hidden], [hidden] { display: none !important; }
   .folderbar input { flex: 1; padding: 7px 10px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   button.btn { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line);
                background: #fff; color: var(--ink); cursor: pointer; white-space: nowrap; }
@@ -80,6 +81,35 @@
   .dlg-body { padding: 12px 16px; }
   .dlg-foot { padding: 10px 16px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); }
   #msgText { white-space: pre-wrap; }
+
+  /* OneDrive photo browser */
+  #library { flex-direction: column; min-width: 0; }
+  .libbar { display: flex; align-items: center; gap: 8px; padding: 10px 18px; background: var(--paper);
+            border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #crumbs { flex: 1; min-width: 200px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 15px; }
+  #crumbs button { border: 0; background: none; font: inherit; color: var(--green-dark); cursor: pointer; padding: 3px 5px; border-radius: 4px; }
+  #crumbs button:hover { background: #eef0e2; }
+  #crumbs button:last-child { color: var(--ink); font-weight: 600; cursor: default; }
+  #crumbs .sep { color: var(--muted); }
+  #selCount { color: var(--muted); font-size: 13px; }
+  #libBody { flex: 1; overflow-y: auto; padding: 14px 18px 30px; }
+  .libhead { font: 600 13px "Segoe UI", sans-serif; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 4px 0 8px; }
+  #libFolders { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 18px; }
+  #libFolders button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 10px 12px; font: inherit;
+                       background: #fff; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  #libFolders button:hover { border-color: var(--green); background: #f6f8ef; }
+  #libFolders .ico { font-size: 20px; }
+  #libFolders .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #libPhotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .tile { position: relative; background: var(--stage); border: 3px solid transparent; border-radius: 6px; cursor: pointer; padding: 0; text-align: left; }
+  .tile img { display: block; width: 100%; height: 130px; object-fit: contain; }
+  .tile span { display: block; font-size: 11.5px; padding: 3px 6px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #fff; }
+  .tile .check { position: absolute; top: 6px; left: 6px; width: 24px; height: 24px; border-radius: 50%; background: rgba(255,255,255,.85);
+                 border: 2px solid #8a8870; display: flex; align-items: center; justify-content: center; font-size: 14px; color: transparent; }
+  .tile:hover .check { border-color: var(--green); }
+  .tile.sel { border-color: var(--green); }
+  .tile.sel .check { background: var(--green); border-color: var(--green); color: #fff; }
+  .libempty { color: var(--muted); padding: 20px 0; }
   #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2f2e25; color: #fff;
            padding: 8px 16px; border-radius: 6px; display: none; z-index: 10; }
 </style>
@@ -88,12 +118,13 @@
 <header>
   <h1>Photo Tools</h1>
   <nav>
-    <button id="tabReview" class="active">Review &amp; Rename</button>
+    <button id="tabLibrary" class="active">OneDrive Photos</button>
+    <button id="tabReview">Review &amp; Rename</button>
     <button id="tabFlatten">Flatten Folder</button>
   </nav>
 </header>
 
-<div class="folderbar">
+<div class="folderbar" id="folderbar" hidden>
   <input id="folderPath" placeholder="Choose a folder of photos…" spellcheck="false">
   <button class="btn" id="browseBtn" title="Pick a folder; all of its photos open">Open Folder…</button>
   <button class="btn" id="photoBtn" title="Pick a photo; its folder opens at that photo">Open Photo…</button>
@@ -103,7 +134,24 @@
 </div>
 
 <main>
-  <section class="view active" id="review">
+  <section class="view active" id="library">
+    <div class="libbar">
+      <div id="crumbs"></div>
+      <span id="selCount"></span>
+      <button class="btn" id="selAllBtn">Select all</button>
+      <button class="btn" id="selNoneBtn">Clear</button>
+      <button class="btn primary" id="editSelBtn" disabled>Edit selected</button>
+      <button class="btn" id="editAllBtn" disabled>Edit whole folder</button>
+    </div>
+    <div id="libBody">
+      <div class="libhead" id="foldersHead">Folders</div>
+      <div id="libFolders"></div>
+      <div class="libhead" id="photosHead">Photos</div>
+      <div id="libPhotos"></div>
+    </div>
+  </section>
+
+  <section class="view" id="review">
     <div id="strip"><div class="drophint">Drag a folder of photos here to open it</div></div>
     <div class="editor">
       <div id="stage">
@@ -198,15 +246,102 @@ async function busy(fn) {
 
 // ---------- tabs ----------
 function showTab(which) {
-  $('tabReview').classList.toggle('active', which === 'review');
-  $('tabFlatten').classList.toggle('active', which === 'flatten');
-  $('review').classList.toggle('active', which === 'review');
-  $('flatten').classList.toggle('active', which === 'flatten');
+  for (const t of ['library', 'review', 'flatten']) {
+    $('tab' + t[0].toUpperCase() + t.slice(1)).classList.toggle('active', which === t);
+    $(t).classList.toggle('active', which === t);
+  }
+  $('folderbar').hidden = which === 'library';
   $('aiBtn').hidden = $('reloadBtn').hidden = which !== 'review';
   $('openBtn').hidden = $('photoBtn').hidden = which !== 'review';
+  if (which === 'library' && lib.stale) browse(lib.path);
 }
+$('tabLibrary').onclick = () => showTab('library');
 $('tabReview').onclick = () => showTab('review');
 $('tabFlatten').onclick = () => showTab('flatten');
+
+// ---------- OneDrive photo browser ----------
+const lib = { path: null, images: [], selected: new Set(), stale: false, last: null };
+async function browse(path) {
+  let d;
+  try { d = await api('/api/browse' + (path ? '?path=' + encodeURIComponent(path) : '')); }
+  catch (e) {
+    if (path && !lib.path) return browse(null);  // remembered folder is gone: start in Pictures
+    return message("Couldn't open that folder", e.message);
+  }
+  const samePlace = d.path === lib.path;
+  lib.path = d.path; lib.images = d.images; lib.stale = false; lib.last = null;
+  if (!samePlace) lib.selected = new Set();
+  else lib.selected = new Set([...lib.selected].filter(n => d.images.some(f => f.name === n)));
+  localStorage.setItem('libPath', d.path);
+
+  const crumbs = $('crumbs'); crumbs.innerHTML = '';
+  d.crumbs.forEach((c, i) => {
+    if (i) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '›'; crumbs.appendChild(s); }
+    const b = document.createElement('button'); b.textContent = c.name;
+    if (i < d.crumbs.length - 1) b.onclick = () => browse(c.path);
+    crumbs.appendChild(b);
+  });
+
+  const folders = $('libFolders'); folders.innerHTML = '';
+  $('foldersHead').hidden = !d.dirs.length;
+  for (const f of d.dirs) {
+    const b = document.createElement('button');
+    b.innerHTML = '<span class="ico">📁</span><span class="nm"></span>';
+    b.querySelector('.nm').textContent = f.name; b.title = f.name;
+    b.onclick = () => browse(f.path);
+    folders.appendChild(b);
+  }
+
+  const photos = $('libPhotos'); photos.innerHTML = '';
+  $('photosHead').textContent = `Photos (${d.images.length})`;
+  if (!d.images.length) photos.innerHTML = '<div class="libempty">No photos in this folder.</div>';
+  d.images.forEach((f, i) => {
+    const t = document.createElement('button');
+    t.className = 'tile'; t.title = f.name + '\nClick to select · double-click to edit';
+    t.innerHTML = '<img loading="lazy" alt=""><span></span><div class="check">✓</div>';
+    t.querySelector('img').src = imgUrl(f, 300);
+    t.querySelector('span').textContent = f.name;
+    t.onclick = e => toggleSelect(i, e.shiftKey);
+    t.ondblclick = () => editPhotos(lib.selected.size > 1 && lib.selected.has(f.name) ? [...lib.selected] : null, f.name);
+    photos.appendChild(t);
+  });
+  $('libBody').scrollTop = 0;
+  paintSelection();
+}
+function toggleSelect(i, range) {
+  const name = lib.images[i].name;
+  if (range && lib.last !== null) {
+    const [a, b] = [Math.min(lib.last, i), Math.max(lib.last, i)];
+    for (let k = a; k <= b; k++) lib.selected.add(lib.images[k].name);
+  } else if (lib.selected.has(name)) lib.selected.delete(name);
+  else lib.selected.add(name);
+  lib.last = i;
+  paintSelection();
+}
+function paintSelection() {
+  [...$('libPhotos').querySelectorAll('.tile')].forEach((t, i) =>
+    t.classList.toggle('sel', lib.selected.has(lib.images[i].name)));
+  const n = lib.selected.size;
+  $('selCount').textContent = n ? `${n} selected` : 'Click photos to select them';
+  $('editSelBtn').disabled = !n;
+  $('editSelBtn').textContent = n ? `Edit ${n} selected` : 'Edit selected';
+  $('editAllBtn').disabled = !lib.images.length;
+  $('selAllBtn').disabled = !lib.images.length;
+}
+async function editPhotos(names, startAt) {
+  $('folderPath').value = lib.path;
+  showTab('review');
+  if (names) names = lib.images.map(f => f.name).filter(n => names.includes(n));  // keep folder order
+  await openFolder(false, names);
+  if (startAt) {
+    const i = state.files.findIndex(f => f.name === startAt);
+    if (i >= 0) { state.index = i; load(); }
+  }
+}
+$('selAllBtn').onclick = () => { lib.images.forEach(f => lib.selected.add(f.name)); paintSelection(); };
+$('selNoneBtn').onclick = () => { lib.selected.clear(); paintSelection(); };
+$('editSelBtn').onclick = () => editPhotos([...lib.selected]);
+$('editAllBtn').onclick = () => editPhotos(null);
 
 // ---------- folder browse (normal Windows window) ----------
 async function pick(mode) {
@@ -277,6 +412,7 @@ async function handleDrop(dt) {
     path = await choose('Which folder?', 'More than one folder matches. Pick the one you dropped:', r.matches);
     if (!path) return;
   }
+  if ($('library').classList.contains('active')) return browse(path);
   $('folderPath').value = path;
   localStorage.setItem('photoFolder', path);
   if ($('flatten').classList.contains('active')) {
@@ -307,11 +443,16 @@ async function openFolderAt(startAt) {
 }
 
 // ---------- review & rename ----------
-async function openFolder(keepIndex = false) {
+async function openFolder(keepIndex = false, subset = null) {
   const path = $('folderPath').value.trim().replace(/^"|"$/g, '');
   if (!path) return toast('Choose a folder first');
+  if (!keepIndex) state.subset = subset;  // only these photo names, or null for all
   await busy(async () => {
     const d = await api('/api/folder?path=' + encodeURIComponent(path));
+    if (state.subset) {
+      const keep = new Set(state.subset);
+      d.files = d.files.filter(f => keep.has(f.name));
+    }
     state.folder = d.path; state.files = d.files; state.suggestions = d.suggestions;
     $('folderPath').value = d.path; localStorage.setItem('photoFolder', d.path);
     if (!keepIndex) state.index = 0;
@@ -385,7 +526,11 @@ function updateCurrent(info, renamedFrom) {
   if (renamedFrom && renamedFrom !== info.name && state.suggestions[renamedFrom]) {
     delete state.suggestions[renamedFrom];
   }
+  if (state.subset && renamedFrom && renamedFrom !== info.name) {
+    state.subset = state.subset.map(n => n === renamedFrom ? info.name : n);
+  }
   state.files[state.index] = info;
+  lib.stale = true;
   refreshThumb(state.index);
 }
 
@@ -428,6 +573,7 @@ async function del() {
   if (!ok) return;
   await busy(async () => {
     await api('/api/delete', { path: f.path });
+    lib.stale = true;
     state.files.splice(state.index, 1);
     $('strip').children[state.index]?.remove();
     if (state.index >= state.files.length) state.index = Math.max(0, state.files.length - 1);
@@ -553,6 +699,8 @@ $('folderPath').addEventListener('input', () => { $('flatRunBtn').disabled = tru
 // ---------- start ----------
 const saved = localStorage.getItem('photoFolder');
 if (saved) $('folderPath').value = saved;
+showTab('library');
+browse(localStorage.getItem('libPath'));
 </script>
 </body>
 </html>

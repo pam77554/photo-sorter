@@ -99,6 +99,44 @@ def edit_file(path: Path, fn):
 
 # ---------- API actions ----------
 
+ONEDRIVE = Path.home() / "OneDrive"
+ONEDRIVE_PICTURES = ONEDRIVE / "Pictures"
+
+
+def api_browse(q):
+    """List a folder's subfolders and photos for the in-page OneDrive browser."""
+    path = folder(q.get("path") or str(ONEDRIVE_PICTURES))
+    dirs, images = [], []
+    try:
+        for entry in os.scandir(path):
+            if entry.name.startswith(('.', '$')):
+                continue
+            try:
+                if entry.is_dir():
+                    dirs.append({"name": entry.name, "path": entry.path})
+                elif Path(entry.name).suffix.lower() in IMAGE_EXTENSIONS:
+                    images.append(file_info(Path(entry.path)))
+            except OSError:
+                pass
+    except PermissionError:
+        raise ApiError(f"No permission to open {path}", 403)
+    dirs.sort(key=lambda d: d["name"].lower())
+    images.sort(key=lambda f: f["name"])
+
+    # Breadcrumbs, starting at OneDrive when inside it
+    try:
+        rel = path.relative_to(ONEDRIVE)
+        crumbs, cur = [{"name": "OneDrive", "path": str(ONEDRIVE)}], ONEDRIVE
+    except ValueError:
+        rel = Path(*path.parts[1:])
+        cur = Path(path.anchor)
+        crumbs = [{"name": path.anchor, "path": str(cur)}]
+    for part in rel.parts:
+        cur = cur / part
+        crumbs.append({"name": part, "path": str(cur)})
+    return {"path": str(path), "crumbs": crumbs, "dirs": dirs, "images": images}
+
+
 def api_folder(q):
     path = folder(q["path"])
     files = sorted(
@@ -340,7 +378,7 @@ def api_cleanup(b):
     return {"failed": flatten_photos.remove_empty_dirs(str(path))}
 
 
-GET_ROUTES = {"/api/folder": api_folder}
+GET_ROUTES = {"/api/folder": api_folder, "/api/browse": api_browse}
 POST_ROUTES = {
     "/api/rename": api_rename, "/api/rotate": api_rotate, "/api/straighten": api_straighten,
     "/api/crop": api_crop, "/api/label": api_label, "/api/delete": api_delete,
@@ -407,6 +445,7 @@ class Handler(BaseHTTPRequestHandler):
         path = image_file(q["path"])
         w = max(64, min(int(q.get("w", 1600)), 4000))
         img = Image.open(path)
+        img.draft("RGB", (w, w))  # much faster thumbnails for big JPEG scans
         if q.get("exif") == "1":
             img = ImageOps.exif_transpose(img)
         img.thumbnail((w, w), Image.LANCZOS)
