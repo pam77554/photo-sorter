@@ -19,7 +19,6 @@ import io
 import json
 import os
 import re
-import string
 import subprocess
 import sys
 import tempfile
@@ -100,41 +99,6 @@ def edit_file(path: Path, fn):
 
 # ---------- API actions ----------
 
-def api_places(_):
-    home = Path.home()
-    candidates = [
-        ("Pictures", home / "OneDrive" / "Pictures"),
-        ("Scanned from mom and dad's house", home / "OneDrive" / "Pictures" / "2026 Scanned from mom and dad's house"),
-        ("SD card scans (D:\\PHOTO1)", Path("D:/PHOTO1")),
-        ("Desktop", home / "OneDrive" / "Desktop"),
-        ("Home folder", home),
-    ]
-    places = [{"name": n, "path": str(p)} for n, p in candidates if p.is_dir()]
-    drives = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
-    return {"places": places, "drives": drives}
-
-
-def api_dirs(q):
-    path = folder(q.get("path", str(Path.home())))
-    dirs, images = [], 0
-    try:
-        for entry in os.scandir(path):
-            if entry.name.startswith(('.', '$')):
-                continue
-            try:
-                if entry.is_dir():
-                    dirs.append(entry.name)
-                elif Path(entry.name).suffix.lower() in IMAGE_EXTENSIONS:
-                    images += 1
-            except OSError:
-                pass
-    except PermissionError:
-        raise ApiError(f"No permission to open {path}", 403)
-    dirs.sort(key=str.lower)
-    parent = str(path.parent) if path.parent != path else None
-    return {"path": str(path), "parent": parent, "dirs": dirs, "images": images}
-
-
 def api_folder(q):
     path = folder(q["path"])
     files = sorted(
@@ -149,6 +113,45 @@ def api_folder(q):
         except Exception:
             suggestions = {}
     return {"path": str(path), "files": [file_info(f) for f in files], "suggestions": suggestions}
+
+
+PICKER_SCRIPT = r'''
+import sys, json, tkinter as tk
+from tkinter import filedialog
+mode, start = sys.argv[1], sys.argv[2]
+root = tk.Tk()
+root.withdraw()
+root.attributes("-topmost", True)
+root.update()
+if mode == "folder":
+    path = filedialog.askdirectory(parent=root, title="Choose a folder", initialdir=start or None)
+else:
+    path = filedialog.askopenfilename(
+        parent=root, title="Choose a photo (its whole folder opens)", initialdir=start or None,
+        filetypes=[("Photos", "*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.gif *.heic *.webp"), ("All files", "*.*")])
+root.destroy()
+print(json.dumps(path or ""))
+'''
+
+
+def api_pick(b):
+    """Open the normal Windows Open / folder window on this PC and return the choice."""
+    mode = "folder" if b.get("mode") == "folder" else "photo"
+    start = b.get("start") or ""
+    if start and not Path(start).is_dir():
+        start = str(Path(start).parent) if Path(start).parent.is_dir() else ""
+    result = subprocess.run([sys.executable, "-c", PICKER_SCRIPT, mode, start],
+                            capture_output=True, text=True, timeout=3600)
+    try:
+        chosen = json.loads(result.stdout.strip() or '""')
+    except ValueError:
+        raise ApiError("Couldn't open the Windows file window. " + result.stderr[-300:])
+    if not chosen:
+        return {"cancelled": True}
+    chosen = Path(chosen)
+    if chosen.is_file():
+        return {"folder": str(chosen.parent), "file": chosen.name}
+    return {"folder": str(chosen)}
 
 
 def api_rename(b):
@@ -293,11 +296,11 @@ def api_cleanup(b):
     return {"failed": flatten_photos.remove_empty_dirs(str(path))}
 
 
-GET_ROUTES = {"/api/places": api_places, "/api/dirs": api_dirs, "/api/folder": api_folder}
+GET_ROUTES = {"/api/folder": api_folder}
 POST_ROUTES = {
     "/api/rename": api_rename, "/api/rotate": api_rotate, "/api/straighten": api_straighten,
     "/api/crop": api_crop, "/api/label": api_label, "/api/delete": api_delete,
-    "/api/ai": api_ai, "/api/flatten/preview": api_flatten_preview,
+    "/api/ai": api_ai, "/api/pick": api_pick, "/api/flatten/preview": api_flatten_preview,
     "/api/flatten/run": api_flatten_run, "/api/cleanup": api_cleanup,
 }
 

@@ -68,17 +68,11 @@
              font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; display: none; max-width: 1100px; }
 
   /* dialogs */
-  dialog { border: 0; border-radius: 10px; padding: 0; width: min(640px, 92vw); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  dialog { border: 0; border-radius: 10px; padding: 0; width: min(760px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
   dialog::backdrop { background: rgba(40,38,25,.45); }
   .dlg-head { padding: 12px 16px; background: var(--olive); font-weight: 600; }
   .dlg-body { padding: 12px 16px; }
   .dlg-foot { padding: 10px 16px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); }
-  #browsePath { font-size: 13px; color: var(--muted); word-break: break-all; margin-bottom: 8px; }
-  #browseList { height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }
-  #browseList button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #eee9d8;
-                       background: #fff; padding: 7px 10px; font: inherit; cursor: pointer; }
-  #browseList button:hover { background: #f3f0e2; }
-  #browseList .place { background: #f7f5ea; }
   #msgText { white-space: pre-wrap; }
   #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2f2e25; color: #fff;
            padding: 8px 16px; border-radius: 6px; display: none; z-index: 10; }
@@ -95,7 +89,7 @@
 
 <div class="folderbar">
   <input id="folderPath" placeholder="Choose a folder of photos…" spellcheck="false">
-  <button class="btn" id="browseBtn">Browse…</button>
+  <button class="btn" id="browseBtn" title="Opens the normal Windows window to pick photos">Browse…</button>
   <button class="btn primary" id="openBtn">Open</button>
   <button class="btn" id="aiBtn" title="Opens Claude in a new window to write _suggestions.json">Auto-name with AI</button>
   <button class="btn" id="reloadBtn" title="Reload the folder and any _suggestions.json">Reload</button>
@@ -142,18 +136,6 @@
     <div id="flatOut"></div>
   </section>
 </main>
-
-<dialog id="browseDlg">
-  <div class="dlg-head">Choose a folder</div>
-  <div class="dlg-body">
-    <div id="browsePath"></div>
-    <div id="browseList"></div>
-  </div>
-  <div class="dlg-foot">
-    <button class="btn" id="browseCancel">Cancel</button>
-    <button class="btn primary" id="browseChoose">Use this folder</button>
-  </div>
-</dialog>
 
 <dialog id="msgDlg">
   <div class="dlg-head" id="msgTitle"></div>
@@ -219,43 +201,28 @@ function showTab(which) {
 $('tabReview').onclick = () => showTab('review');
 $('tabFlatten').onclick = () => showTab('flatten');
 
-// ---------- folder browse ----------
-let browseCurrent = null;
-async function browseTo(path) {
-  const list = $('browseList'); list.innerHTML = '';
-  if (!path) {
-    browseCurrent = null; $('browsePath').textContent = 'Places'; $('browseChoose').disabled = true;
-    const { places, drives } = await api('/api/places');
-    for (const p of places) addBrowseItem('★ ' + p.name, p.path, 'place');
-    for (const d of drives) addBrowseItem('💽 ' + d, d, 'place');
-    return;
-  }
+// ---------- folder browse (normal Windows window) ----------
+$('browseBtn').onclick = async () => {
+  const flatten = $('flatten').classList.contains('active');
+  $('browseBtn').disabled = true;
+  toast(flatten ? 'Opening the Windows folder window…' : 'Opening the Windows Open window…');
   try {
-    const d = await api('/api/dirs?path=' + encodeURIComponent(path));
-    browseCurrent = d.path; $('browseChoose').disabled = false;
-    $('browsePath').textContent = `${d.path}  —  ${d.images} photo${d.images === 1 ? '' : 's'} here`;
-    addBrowseItem('★ Places', null, 'place');
-    if (d.parent) addBrowseItem('⬆ Up one level', d.parent, 'place');
-    for (const name of d.dirs) addBrowseItem('📁 ' + name, d.path.replace(/\\?$/, '\\') + name);
-  } catch (e) { toast(e.message); }
-}
-function addBrowseItem(label, path, cls) {
-  const b = document.createElement('button');
-  b.textContent = label; if (cls) b.className = cls;
-  b.onclick = () => browseTo(path);
-  $('browseList').appendChild(b);
-}
-$('browseBtn').onclick = () => {
-  browseTo($('folderPath').value.trim() || null);
-  $('browseDlg').showModal();
+    const r = await api('/api/pick', { mode: flatten ? 'folder' : 'photo', start: $('folderPath').value.trim() });
+    if (r.cancelled) return;
+    $('folderPath').value = r.folder;
+    localStorage.setItem('photoFolder', r.folder);
+    $('folderPath').dispatchEvent(new Event('input'));
+    if (!flatten) await openFolderAt(r.file);
+  } catch (e) { await message('Something went wrong', e.message); }
+  finally { $('browseBtn').disabled = false; }
 };
-$('browseCancel').onclick = () => $('browseDlg').close();
-$('browseChoose').onclick = () => {
-  $('browseDlg').close();
-  $('folderPath').value = browseCurrent;
-  localStorage.setItem('photoFolder', browseCurrent);
-  if ($('review').classList.contains('active')) openFolder();
-};
+async function openFolderAt(startAt) {
+  await openFolder();
+  if (startAt) {
+    const i = state.files.findIndex(f => f.name === startAt);
+    if (i >= 0) { state.index = i; load(); }
+  }
+}
 
 // ---------- review & rename ----------
 async function openFolder(keepIndex = false) {
