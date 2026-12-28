@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Photo Tools</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f4f1e6; --paper: #fbfaf4; --stage: #e9e5d2; --olive: #aaa992; --olive-dark: #6f6e58;
+    --ink: #2f2e25; --muted: #77755f; --green: #6f9670; --green-dark: #587a59;
+    --rose: #b98d80; --line: #d8d3bd; --focus: #c9a54a;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg);
+         display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 18px; padding: 10px 18px; background: var(--olive); }
+  header h1 { margin: 0; font: 600 20px Georgia, serif; color: #2b2a20; }
+  nav { display: flex; gap: 4px; }
+  nav button { background: transparent; border: 0; padding: 7px 14px; border-radius: 6px; font: inherit;
+               color: #2b2a20; cursor: pointer; }
+  nav button.active { background: var(--paper); font-weight: 600; }
+  .folderbar { display: flex; gap: 8px; align-items: center; padding: 10px 18px; background: var(--paper);
+               border-bottom: 1px solid var(--line); }
+  .folderbar input { flex: 1; padding: 7px 10px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  button.btn { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line);
+               background: #fff; color: var(--ink); cursor: pointer; white-space: nowrap; }
+  button.btn:hover { border-color: var(--olive-dark); }
+  button.btn:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--green); border-color: var(--green); color: #fff; }
+  button.primary:hover { background: var(--green-dark); }
+  button.danger { background: var(--rose); border-color: var(--rose); color: #fff; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  main { flex: 1; min-height: 0; display: flex; }
+  .view { flex: 1; min-height: 0; display: none; }
+  .view.active { display: flex; }
+
+  /* review */
+  #strip { width: 150px; overflow-y: auto; background: var(--paper); border-right: 1px solid var(--line); padding: 6px; }
+  #strip .thumb { display: block; width: 100%; margin-bottom: 6px; border: 2px solid transparent; border-radius: 4px;
+                  background: var(--stage); cursor: pointer; padding: 0; text-align: left; }
+  #strip .thumb img { display: block; width: 100%; height: 90px; object-fit: contain; }
+  #strip .thumb span { display: block; font-size: 11px; padding: 2px 4px; color: var(--muted);
+                       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #strip .thumb.current { border-color: var(--green); }
+  #strip .thumb.current span { color: var(--ink); font-weight: 600; }
+  .editor { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 16px 8px; gap: 8px; }
+  #stage { flex: 1; min-height: 0; background: var(--stage); border-radius: 8px; display: flex;
+           align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  #imgwrap { position: relative; line-height: 0; cursor: crosshair; user-select: none; }
+  #photo { max-width: 100%; max-height: 100%; box-shadow: 0 0 0 2px #222; }
+  #cropbox { position: absolute; border: 2px dashed #ffd93b; box-shadow: 0 0 0 9999px rgba(0,0,0,.35); display: none; pointer-events: none; }
+  #busy { position: absolute; top: 10px; right: 12px; background: rgba(0,0,0,.6); color: #fff; padding: 3px 10px;
+          border-radius: 12px; font-size: 13px; display: none; }
+  .empty { color: var(--muted); text-align: center; padding: 30px; line-height: 1.6; }
+  .info { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; }
+  #name { width: 100%; font-size: 17px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  #name.suggested { background: #f3f8ec; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .hint { text-align: center; color: var(--muted); font-size: 12px; }
+  kbd { font: 11px Consolas, monospace; background: #fff; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+
+  /* flatten */
+  #flatten { flex-direction: column; padding: 20px 28px; overflow-y: auto; gap: 12px; }
+  #flatten p { margin: 0; max-width: 760px; }
+  #flatten .row { display: flex; gap: 8px; }
+  #flatOut { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+             font: 13px/1.5 Consolas, monospace; white-space: pre-wrap; display: none; max-width: 1100px; }
+
+  /* dialogs */
+  dialog { border: 0; border-radius: 10px; padding: 0; width: min(640px, 92vw); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  dialog::backdrop { background: rgba(40,38,25,.45); }
+  .dlg-head { padding: 12px 16px; background: var(--olive); font-weight: 600; }
+  .dlg-body { padding: 12px 16px; }
+  .dlg-foot { padding: 10px 16px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); }
+  #browsePath { font-size: 13px; color: var(--muted); word-break: break-all; margin-bottom: 8px; }
+  #browseList { height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }
+  #browseList button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #eee9d8;
+                       background: #fff; padding: 7px 10px; font: inherit; cursor: pointer; }
+  #browseList button:hover { background: #f3f0e2; }
+  #browseList .place { background: #f7f5ea; }
+  #msgText { white-space: pre-wrap; }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2f2e25; color: #fff;
+           padding: 8px 16px; border-radius: 6px; display: none; z-index: 10; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Photo Tools</h1>
+  <nav>
+    <button id="tabReview" class="active">Review &amp; Rename</button>
+    <button id="tabFlatten">Flatten Folder</button>
+  </nav>
+</header>
+
+<div class="folderbar">
+  <input id="folderPath" placeholder="Choose a folder of photos…" spellcheck="false">
+  <button class="btn" id="browseBtn">Browse…</button>
+  <button class="btn primary" id="openBtn">Open</button>
+  <button class="btn" id="aiBtn" title="Opens Claude in a new window to write _suggestions.json">Auto-name with AI</button>
+  <button class="btn" id="reloadBtn" title="Reload the folder and any _suggestions.json">Reload</button>
+</div>
+
+<main>
+  <section class="view active" id="review">
+    <div id="strip"></div>
+    <div class="editor">
+      <div id="stage">
+        <div class="empty" id="emptyMsg">Choose a folder above and click <b>Open</b>.</div>
+        <div id="imgwrap" hidden><img id="photo" alt="" draggable="false"><div id="cropbox"></div></div>
+        <div id="busy">Working…</div>
+      </div>
+      <div class="info"><span id="progress"></span><span id="origName"></span></div>
+      <input id="name" spellcheck="false" autocomplete="off" disabled>
+      <div class="buttons">
+        <button class="btn" id="backBtn">← Back</button>
+        <button class="btn" id="skipBtn">Skip →</button>
+        <button class="btn primary" id="renameBtn">Rename &amp; Next →</button>
+        <button class="btn" id="rotLBtn">⟲ Rotate L</button>
+        <button class="btn" id="rotRBtn">⟳ Rotate R</button>
+        <button class="btn" id="cropBtn" disabled>Crop</button>
+        <button class="btn primary" id="labelBtn">Add Label &amp; Rename</button>
+        <button class="btn danger" id="deleteBtn">Delete</button>
+      </div>
+      <div class="hint">
+        <kbd>Enter</kbd> rename &amp; next · drag on photo then <kbd>C</kbd> crop · <kbd>Esc</kbd> cancel crop ·
+        <kbd>[</kbd> <kbd>]</kbd> straighten · <kbd>↑</kbd><kbd>↓</kbd> rotate · <kbd>←</kbd><kbd>→</kbd> navigate · <kbd>R</kbd> rotate right · <kbd>Del</kbd> delete
+        <br>Arrow keys, R, C and Del work when the name box isn't selected (click the photo or press <kbd>Tab</kbd>).
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="flatten">
+    <p>Pick a <b>year folder</b> (for example <i>2000</i>) above. Every file in its subfolders is moved up into the
+       year folder, with the subfolder names added to the front: <i>April 2000/Week 1/photo.jpg</i> becomes
+       <i>4 April 2000 - Week 1 - photo.jpg</i>. Folders named <i>dontmove</i> are skipped.</p>
+    <div class="row">
+      <button class="btn" id="flatPreviewBtn">Preview</button>
+      <button class="btn primary" id="flatRunBtn" disabled>Move the files</button>
+      <button class="btn" id="cleanupBtn" disabled>Remove empty subfolders</button>
+    </div>
+    <div id="flatOut"></div>
+  </section>
+</main>
+
+<dialog id="browseDlg">
+  <div class="dlg-head">Choose a folder</div>
+  <div class="dlg-body">
+    <div id="browsePath"></div>
+    <div id="browseList"></div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn" id="browseCancel">Cancel</button>
+    <button class="btn primary" id="browseChoose">Use this folder</button>
+  </div>
+</dialog>
+
+<dialog id="msgDlg">
+  <div class="dlg-head" id="msgTitle"></div>
+  <div class="dlg-body"><div id="msgText"></div></div>
+  <div class="dlg-foot">
+    <button class="btn" id="msgCancel">Cancel</button>
+    <button class="btn primary" id="msgOk">OK</button>
+  </div>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const state = { folder: null, files: [], suggestions: {}, index: 0, busy: false };
+
+// ---------- api ----------
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  };
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+const imgUrl = (f, w) => `/api/image?path=${encodeURIComponent(f.path)}&w=${w}&v=${f.mtime}`;
+
+// ---------- small ui helpers ----------
+function toast(text) {
+  const t = $('toast'); t.textContent = text; t.style.display = 'block';
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = 'none', 2200);
+}
+function message(title, text, { confirm = false, okText = 'OK' } = {}) {
+  return new Promise(resolve => {
+    $('msgTitle').textContent = title; $('msgText').textContent = text;
+    $('msgOk').textContent = okText; $('msgCancel').hidden = !confirm;
+    const dlg = $('msgDlg');
+    const done = v => { dlg.close(); $('msgOk').onclick = $('msgCancel').onclick = null; resolve(v); };
+    $('msgOk').onclick = () => done(true);
+    $('msgCancel').onclick = () => done(false);
+    dlg.oncancel = e => { e.preventDefault(); done(false); };
+    dlg.showModal(); $('msgOk').focus();
+  });
+}
+async function busy(fn) {
+  if (state.busy) return;
+  state.busy = true; $('busy').style.display = 'block';
+  try { return await fn(); }
+  catch (e) { await message('Something went wrong', e.message); }
+  finally { state.busy = false; $('busy').style.display = 'none'; }
+}
+
+// ---------- tabs ----------
+function showTab(which) {
+  $('tabReview').classList.toggle('active', which === 'review');
+  $('tabFlatten').classList.toggle('active', which === 'flatten');
+  $('review').classList.toggle('active', which === 'review');
+  $('flatten').classList.toggle('active', which === 'flatten');
+  $('aiBtn').hidden = $('reloadBtn').hidden = which !== 'review';
+  $('openBtn').hidden = which !== 'review';
+}
+$('tabReview').onclick = () => showTab('review');
+$('tabFlatten').onclick = () => showTab('flatten');
+
+// ---------- folder browse ----------
+let browseCurrent = null;
+async function browseTo(path) {
+  const list = $('browseList'); list.innerHTML = '';
+  if (!path) {
+    browseCurrent = null; $('browsePath').textContent = 'Places'; $('browseChoose').disabled = true;
+    const { places, drives } = await api('/api/places');
+    for (const p of places) addBrowseItem('★ ' + p.name, p.path, 'place');
+    for (const d of drives) addBrowseItem('💽 ' + d, d, 'place');
+    return;
+  }
+  try {
+    const d = await api('/api/dirs?path=' + encodeURIComponent(path));
+    browseCurrent = d.path; $('browseChoose').disabled = false;
+    $('browsePath').textContent = `${d.path}  —  ${d.images} photo${d.images === 1 ? '' : 's'} here`;
+    addBrowseItem('★ Places', null, 'place');
+    if (d.parent) addBrowseItem('⬆ Up one level', d.parent, 'place');
+    for (const name of d.dirs) addBrowseItem('📁 ' + name, d.path.replace(/\\?$/, '\\') + name);
+  } catch (e) { toast(e.message); }
+}
+function addBrowseItem(label, path, cls) {
+  const b = document.createElement('button');
+  b.textContent = label; if (cls) b.className = cls;
+  b.onclick = () => browseTo(path);
+  $('browseList').appendChild(b);
+}
+$('browseBtn').onclick = () => {
+  browseTo($('folderPath').value.trim() || null);
+  $('browseDlg').showModal();
+};
+$('browseCancel').onclick = () => $('browseDlg').close();
+$('browseChoose').onclick = () => {
+  $('browseDlg').close();
+  $('folderPath').value = browseCurrent;
+  localStorage.setItem('photoFolder', browseCurrent);
+  if ($('review').classList.contains('active')) openFolder();
+};
+
+// ---------- review & rename ----------
+async function openFolder(keepIndex = false) {
+  const path = $('folderPath').value.trim().replace(/^"|"$/g, '');
+  if (!path) return toast('Choose a folder first');
+  await busy(async () => {
+    const d = await api('/api/folder?path=' + encodeURIComponent(path));
+    state.folder = d.path; state.files = d.files; state.suggestions = d.suggestions;
+    $('folderPath').value = d.path; localStorage.setItem('photoFolder', d.path);
+    if (!keepIndex) state.index = 0;
+    state.index = Math.min(state.index, Math.max(0, d.files.length - 1));
+    const n = Object.keys(d.suggestions).length;
+    if (n) toast(`Loaded ${n} name suggestion${n === 1 ? '' : 's'} from _suggestions.json`);
+  });
+  buildStrip(); load();
+}
+$('openBtn').onclick = () => openFolder();
+$('reloadBtn').onclick = () => state.folder ? openFolder(true) : openFolder();
+$('folderPath').addEventListener('keydown', e => { if (e.key === 'Enter') openFolder(); });
+
+function buildStrip() {
+  const strip = $('strip'); strip.innerHTML = '';
+  state.files.forEach((f, i) => {
+    const b = document.createElement('button');
+    b.className = 'thumb'; b.title = f.name;
+    b.innerHTML = `<img loading="lazy" alt=""><span></span>`;
+    b.querySelector('img').src = imgUrl(f, 220);
+    b.querySelector('span').textContent = f.name;
+    b.onclick = () => { state.index = i; load(); };
+    strip.appendChild(b);
+  });
+}
+function refreshThumb(i) {
+  const b = $('strip').children[i]; const f = state.files[i];
+  if (!b || !f) return;
+  b.querySelector('img').src = imgUrl(f, 220);
+  b.querySelector('span').textContent = f.name; b.title = f.name;
+}
+
+function load() {
+  cancelCrop();
+  const f = state.files[state.index];
+  const has = !!f;
+  $('imgwrap').hidden = !has; $('emptyMsg').hidden = has; $('name').disabled = !has;
+  if (!has) {
+    $('emptyMsg').innerHTML = state.folder ? 'No photos in this folder.' : 'Choose a folder above and click <b>Open</b>.';
+    $('progress').textContent = $('origName').textContent = ''; $('name').value = '';
+    return;
+  }
+  $('progress').textContent = `${state.index + 1} / ${state.files.length}`;
+  $('origName').textContent = f.name;
+  const suggestion = state.suggestions[f.name];
+  $('name').value = suggestion || f.stem;
+  $('name').classList.toggle('suggested', !!suggestion && suggestion !== f.stem);
+  showImage(f);
+  $('name').focus(); $('name').select();
+  [...$('strip').children].forEach((el, i) => el.classList.toggle('current', i === state.index));
+  $('strip').children[state.index]?.scrollIntoView({ block: 'nearest' });
+}
+function showImage(f) {
+  const stage = $('stage');
+  const w = Math.min(4000, Math.round(Math.max(stage.clientWidth, stage.clientHeight) * (window.devicePixelRatio || 1)));
+  $('photo').src = imgUrl(f, w);
+}
+function fitImage() {
+  const stage = $('stage'), img = $('photo');
+  img.style.maxWidth = (stage.clientWidth - 16) + 'px';
+  img.style.maxHeight = (stage.clientHeight - 16) + 'px';
+}
+window.addEventListener('resize', fitImage);
+$('photo').onload = fitImage;
+
+function updateCurrent(info, renamedFrom) {
+  if (renamedFrom && renamedFrom !== info.name && state.suggestions[renamedFrom]) {
+    delete state.suggestions[renamedFrom];
+  }
+  state.files[state.index] = info;
+  refreshThumb(state.index);
+}
+
+function advance() {
+  if (state.index < state.files.length - 1) { state.index++; load(); }
+  else message('Done', 'All photos reviewed! Use ← Back to go back.');
+}
+function back() { if (state.index > 0) { state.index--; load(); } }
+
+async function renameAndNext() {
+  const f = state.files[state.index]; if (!f) return;
+  const stem = $('name').value.trim();
+  if (!stem || stem === f.stem) return advance();
+  const ok = await busy(async () => {
+    const info = await api('/api/rename', { path: f.path, stem });
+    updateCurrent(info, f.name); return true;
+  });
+  if (ok) advance();
+}
+async function edit(endpoint, extra) {
+  const f = state.files[state.index]; if (!f) return;
+  await busy(async () => {
+    const info = await api(endpoint, { path: f.path, ...extra });
+    updateCurrent(info, f.name); cancelCrop(); showImage(info);
+    $('origName').textContent = info.name;
+  });
+}
+const rotateRight = () => edit('/api/rotate', { degrees: -90 });
+const rotateLeft = () => edit('/api/rotate', { degrees: 90 });
+const straighten = d => edit('/api/straighten', { degrees: d });
+async function addLabel() {
+  const f = state.files[state.index]; if (!f) return;
+  await edit('/api/label', { stem: $('name').value.trim() });
+  const now = state.files[state.index];
+  $('name').value = now.stem; $('name').classList.remove('suggested');
+}
+async function del() {
+  const f = state.files[state.index]; if (!f) return;
+  const ok = await message('Delete photo?', `Move "${f.name}" to the Recycle Bin?`, { confirm: true, okText: 'Delete' });
+  if (!ok) return;
+  await busy(async () => {
+    await api('/api/delete', { path: f.path });
+    state.files.splice(state.index, 1);
+    $('strip').children[state.index]?.remove();
+    if (state.index >= state.files.length) state.index = Math.max(0, state.files.length - 1);
+  });
+  load();
+}
+
+$('backBtn').onclick = back;
+$('skipBtn').onclick = advance;
+$('renameBtn').onclick = renameAndNext;
+$('rotLBtn').onclick = rotateLeft;
+$('rotRBtn').onclick = rotateRight;
+$('labelBtn').onclick = addLabel;
+$('deleteBtn').onclick = del;
+$('cropBtn').onclick = () => applyCrop();
+
+// ---------- crop ----------
+let crop = null, dragging = false;
+function relPos(e) {
+  const r = $('photo').getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+           y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+}
+function drawCrop() {
+  const box = $('cropbox');
+  if (!crop) { box.style.display = 'none'; return; }
+  const r = $('photo').getBoundingClientRect(), wr = $('imgwrap').getBoundingClientRect();
+  const x = Math.min(crop.x0, crop.x1), y = Math.min(crop.y0, crop.y1);
+  box.style.left = (r.left - wr.left + x * r.width) + 'px';
+  box.style.top = (r.top - wr.top + y * r.height) + 'px';
+  box.style.width = Math.abs(crop.x1 - crop.x0) * r.width + 'px';
+  box.style.height = Math.abs(crop.y1 - crop.y0) * r.height + 'px';
+  box.style.display = 'block';
+}
+function cancelCrop() { crop = null; dragging = false; drawCrop(); $('cropBtn').disabled = true; }
+$('imgwrap').addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  e.preventDefault(); $('name').blur();
+  const p = relPos(e); crop = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; dragging = true;
+  $('cropBtn').disabled = true; drawCrop();
+});
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const p = relPos(e); crop.x1 = p.x; crop.y1 = p.y; drawCrop();
+});
+window.addEventListener('mouseup', () => {
+  if (!dragging) return;
+  dragging = false;
+  const r = $('photo').getBoundingClientRect();
+  if (Math.abs(crop.x1 - crop.x0) * r.width > 5 && Math.abs(crop.y1 - crop.y0) * r.height > 5) $('cropBtn').disabled = false;
+  else cancelCrop();
+});
+function applyCrop() { if (crop && !dragging) edit('/api/crop', { ...crop }); }
+
+// ---------- keyboard ----------
+document.addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]') || !$('review').classList.contains('active')) return;
+  const typing = document.activeElement === $('name');
+  const other = document.activeElement?.tagName === 'INPUT' && !typing;
+  if (other) return;
+  if (e.key === 'Enter' && typing) { e.preventDefault(); return renameAndNext(); }
+  if (e.key === '[') { e.preventDefault(); return straighten(0.5); }
+  if (e.key === ']') { e.preventDefault(); return straighten(-0.5); }
+  if (e.key === 'Escape') return cancelCrop();
+  if ((e.key === 'c' || e.key === 'C') && crop) { e.preventDefault(); return applyCrop(); }
+  if (typing || e.ctrlKey || e.altKey || e.metaKey) return;
+  const map = { ArrowRight: advance, ArrowLeft: back, ArrowUp: rotateLeft, ArrowDown: rotateRight,
+                r: rotateRight, R: rotateRight, Delete: del };
+  if (map[e.key]) { e.preventDefault(); map[e.key](); }
+});
+
+// ---------- AI auto-name ----------
+$('aiBtn').onclick = async () => {
+  const path = $('folderPath').value.trim();
+  if (!path) return toast('Choose a folder first');
+  const ok = await message('Auto-name with AI',
+    'This opens Claude in a new window to look at the photos in this folder and write _suggestions.json.\n\n' +
+    'Any old _suggestions.json in the folder is replaced.', { confirm: true, okText: 'Start Claude' });
+  if (!ok) return;
+  await busy(async () => {
+    const r = await api('/api/ai', { path });
+    await message('Claude is running',
+      `Claude is naming ${r.count} photo(s) in the new window.\n\n` +
+      'When Claude says _suggestions.json is ready, click Reload here and the names will be filled in.');
+  });
+};
+
+// ---------- flatten ----------
+$('flatPreviewBtn').onclick = () => busy(async () => {
+  const path = $('folderPath').value.trim(); if (!path) return toast('Choose a year folder first');
+  const r = await api('/api/flatten/preview', { path });
+  const out = $('flatOut'); out.style.display = 'block';
+  let text = '';
+  if (r.excluded.length) text += `These folders will NOT be moved:\n  ${r.excluded.join('\n  ')}\n\n`;
+  if (!r.moves.length) text += 'No files found in any subfolders. Nothing to do.';
+  else text += `${r.moves.length} file(s) would be moved:\n\n` + r.moves.map(m => `${m.from}  →  ${m.to}`).join('\n');
+  out.textContent = text;
+  $('flatRunBtn').disabled = !r.moves.length;
+  $('flatRunBtn').dataset.path = path;
+});
+$('flatRunBtn').onclick = async () => {
+  const path = $('flatRunBtn').dataset.path;
+  const ok = await message('Move the files?', `Move all files from the subfolders of\n${path}\nup into that folder?`,
+    { confirm: true, okText: 'Move files' });
+  if (!ok) return;
+  await busy(async () => {
+    const r = await api('/api/flatten/run', { path });
+    let text = `Done! Moved ${r.moved} file(s).`;
+    if (r.errors.length) text += `\n\n${r.errors.length} error(s):\n` + r.errors.join('\n');
+    $('flatOut').textContent = text;
+    $('flatRunBtn').disabled = true; $('cleanupBtn').disabled = false; $('cleanupBtn').dataset.path = path;
+  });
+};
+$('cleanupBtn').onclick = () => busy(async () => {
+  const r = await api('/api/cleanup', { path: $('cleanupBtn').dataset.path });
+  $('flatOut').textContent += r.failed.length
+    ? `\n\nSome folders could not be removed (may be locked by OneDrive):\n${r.failed.join('\n')}`
+    : '\n\nEmpty subfolders removed.';
+  $('cleanupBtn').disabled = true;
+});
+$('folderPath').addEventListener('input', () => { $('flatRunBtn').disabled = true; $('cleanupBtn').disabled = true; });
+
+// ---------- start ----------
+const saved = localStorage.getItem('photoFolder');
+if (saved) $('folderPath').value = saved;
+</script>
+</body>
+</html>
