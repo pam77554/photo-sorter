@@ -137,9 +137,9 @@ print(json.dumps(path or ""))
 def api_pick(b):
     """Open the normal Windows Open / folder window on this PC and return the choice."""
     mode = "folder" if b.get("mode") == "folder" else "photo"
-    start = b.get("start") or ""
-    if start and not Path(start).is_dir():
-        start = str(Path(start).parent) if Path(start).parent.is_dir() else ""
+    # Always start in OneDrive Pictures, where the photos live.
+    pictures = Path.home() / "OneDrive" / "Pictures"
+    start = str(pictures) if pictures.is_dir() else ""
     result = subprocess.run([sys.executable, "-c", PICKER_SCRIPT, mode, start],
                             capture_output=True, text=True, timeout=3600)
     try:
