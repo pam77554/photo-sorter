@@ -89,7 +89,8 @@
 
 <div class="folderbar">
   <input id="folderPath" placeholder="Choose a folder of photos…" spellcheck="false">
-  <button class="btn" id="browseBtn" title="Opens the normal Windows window to pick photos">Browse…</button>
+  <button class="btn" id="browseBtn" title="Pick a folder; all of its photos open">Open Folder…</button>
+  <button class="btn" id="photoBtn" title="Pick a photo; its folder opens at that photo">Open Photo…</button>
   <button class="btn primary" id="openBtn">Open</button>
   <button class="btn" id="aiBtn" title="Opens Claude in a new window to write _suggestions.json">Auto-name with AI</button>
   <button class="btn" id="reloadBtn" title="Reload the folder and any _suggestions.json">Reload</button>
@@ -196,26 +197,28 @@ function showTab(which) {
   $('review').classList.toggle('active', which === 'review');
   $('flatten').classList.toggle('active', which === 'flatten');
   $('aiBtn').hidden = $('reloadBtn').hidden = which !== 'review';
-  $('openBtn').hidden = which !== 'review';
+  $('openBtn').hidden = $('photoBtn').hidden = which !== 'review';
 }
 $('tabReview').onclick = () => showTab('review');
 $('tabFlatten').onclick = () => showTab('flatten');
 
 // ---------- folder browse (normal Windows window) ----------
-$('browseBtn').onclick = async () => {
+async function pick(mode) {
   const flatten = $('flatten').classList.contains('active');
-  $('browseBtn').disabled = true;
-  toast(flatten ? 'Opening the Windows folder window…' : 'Opening the Windows Open window…');
+  $('browseBtn').disabled = $('photoBtn').disabled = true;
+  toast(mode === 'folder' ? 'Opening the Windows folder window…' : 'Opening the Windows Open window…');
   try {
-    const r = await api('/api/pick', { mode: flatten ? 'folder' : 'photo', start: $('folderPath').value.trim() });
+    const r = await api('/api/pick', { mode });
     if (r.cancelled) return;
     $('folderPath').value = r.folder;
     localStorage.setItem('photoFolder', r.folder);
     $('folderPath').dispatchEvent(new Event('input'));
     if (!flatten) await openFolderAt(r.file);
   } catch (e) { await message('Something went wrong', e.message); }
-  finally { $('browseBtn').disabled = false; }
-};
+  finally { $('browseBtn').disabled = $('photoBtn').disabled = false; }
+}
+$('browseBtn').onclick = () => pick('folder');
+$('photoBtn').onclick = () => pick('photo');
 async function openFolderAt(startAt) {
   await openFolder();
   if (startAt) {
