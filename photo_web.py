@@ -154,6 +154,50 @@ def api_pick(b):
     return {"folder": str(chosen)}
 
 
+def search_roots():
+    home = Path.home()
+    roots = [home / "OneDrive" / "Pictures", home / "OneDrive" / "Desktop", home / "OneDrive" / "Documents",
+             home / "OneDrive", home / "Pictures", home / "Desktop", home / "Downloads", Path("D:/PHOTO1")]
+    seen, out = set(), []
+    for r in roots:
+        if r.is_dir() and str(r).lower() not in seen:
+            seen.add(str(r).lower())
+            out.append(r)
+    return out
+
+
+def api_locate(b):
+    """Find a folder on this PC from what a browser drag-and-drop reveals:
+    the folder's name (if a folder was dropped) and the names of photos in it."""
+    name = (b.get("folder") or "").strip().lower()
+    files = [f for f in (b.get("files") or []) if f][:40]
+    if not name and not files:
+        raise ApiError("Nothing to look for.")
+    probe = files[0] if files else None
+    scores, visited = {}, set()
+    for root in search_roots():
+        for dirpath, dirnames, _ in os.walk(root):
+            dirnames[:] = [d for d in dirnames if not d.startswith(('.', '$'))]
+            key = dirpath.lower()
+            if key in visited:
+                dirnames[:] = []
+                continue
+            visited.add(key)
+            if dirpath[len(str(root)):].count(os.sep) >= 8:
+                dirnames[:] = []
+            if name and os.path.basename(dirpath).lower() != name:
+                continue
+            if probe and not os.path.exists(os.path.join(dirpath, probe)):
+                continue
+            hits = sum(os.path.exists(os.path.join(dirpath, f)) for f in files)
+            scores[dirpath] = hits
+    if not scores:
+        return {"matches": []}
+    best = max(scores.values())
+    matches = sorted(p for p, s in scores.items() if s == best)
+    return {"matches": matches[:12]}
+
+
 def api_rename(b):
     current = image_file(b["path"])
     stem = clean_stem(b.get("stem"))
@@ -300,7 +344,7 @@ GET_ROUTES = {"/api/folder": api_folder}
 POST_ROUTES = {
     "/api/rename": api_rename, "/api/rotate": api_rotate, "/api/straighten": api_straighten,
     "/api/crop": api_crop, "/api/label": api_label, "/api/delete": api_delete,
-    "/api/ai": api_ai, "/api/pick": api_pick, "/api/flatten/preview": api_flatten_preview,
+    "/api/ai": api_ai, "/api/pick": api_pick, "/api/locate": api_locate,"/api/flatten/preview": api_flatten_preview,
     "/api/flatten/run": api_flatten_run, "/api/cleanup": api_cleanup,
 }
 

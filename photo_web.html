@@ -42,6 +42,12 @@
   #strip .thumb img { display: block; width: 100%; height: 90px; object-fit: contain; }
   #strip .thumb span { display: block; font-size: 11px; padding: 2px 4px; color: var(--muted);
                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #strip { position: relative; }
+  #strip .drophint { color: var(--muted); font-size: 13px; text-align: center; padding: 30px 8px;
+                     border: 2px dashed var(--line); border-radius: 8px; margin: 4px; line-height: 1.5; }
+  #strip.dragover { background: #eef5e6; outline: 3px dashed var(--green); outline-offset: -6px; }
+  #strip.dragover .drophint { border-color: var(--green); color: var(--green-dark); }
+  #choices button { display: block; width: 100%; text-align: left; margin: 0 0 6px; font-size: 13px; word-break: break-all; }
   #strip .thumb.current { border-color: var(--green); }
   #strip .thumb.current span { color: var(--ink); font-weight: 600; }
   .editor { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 16px 8px; gap: 8px; }
@@ -98,7 +104,7 @@
 
 <main>
   <section class="view active" id="review">
-    <div id="strip"></div>
+    <div id="strip"><div class="drophint">Drag a folder of photos here to open it</div></div>
     <div class="editor">
       <div id="stage">
         <div class="empty" id="emptyMsg">Choose a folder above and click <b>Open</b>.</div>
@@ -140,7 +146,7 @@
 
 <dialog id="msgDlg">
   <div class="dlg-head" id="msgTitle"></div>
-  <div class="dlg-body"><div id="msgText"></div></div>
+  <div class="dlg-body"><div id="msgText"></div><div id="choices"></div></div>
   <div class="dlg-foot">
     <button class="btn" id="msgCancel">Cancel</button>
     <button class="btn primary" id="msgOk">OK</button>
@@ -219,6 +225,79 @@ async function pick(mode) {
 }
 $('browseBtn').onclick = () => pick('folder');
 $('photoBtn').onclick = () => pick('photo');
+// ---------- drag and drop a folder ----------
+const IMAGE_RE = /\.(jpe?g|png|tiff?|bmp|gif|heic|webp)$/i;
+function readDirNames(entry) {
+  return new Promise(resolve => {
+    const reader = entry.createReader(), names = [];
+    const next = () => reader.readEntries(batch => {
+      if (!batch.length || names.length >= 40) return resolve(names);
+      for (const e of batch) if (e.isFile && IMAGE_RE.test(e.name)) names.push(e.name);
+      next();
+    }, () => resolve(names));
+    next();
+  });
+}
+function choose(title, text, options) {
+  return new Promise(resolve => {
+    const box = $('choices'); box.innerHTML = '';
+    for (const o of options) {
+      const b = document.createElement('button'); b.className = 'btn'; b.textContent = o;
+      b.onclick = () => { $('msgDlg').close(); box.innerHTML = ''; resolve(o); };
+      box.appendChild(b);
+    }
+    message(title, text, { confirm: true, okText: 'Cancel' }).then(() => { box.innerHTML = ''; resolve(null); });
+    $('msgCancel').hidden = true;
+  });
+}
+async function handleDrop(dt) {
+  const items = [...dt.items].filter(i => i.kind === 'file');
+  const entries = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  let folderName = '', fileNames = [], startAt = null;
+  const dir = entries.find(e => e.isDirectory);
+  if (dir) {
+    folderName = dir.name;
+    fileNames = await readDirNames(dir);
+  } else {
+    fileNames = [...dt.files].map(f => f.name).filter(n => IMAGE_RE.test(n));
+    startAt = fileNames[0] || null;
+  }
+  if (!folderName && !fileNames.length) return toast('Drop a folder (or photos) to open it');
+  toast(`Looking for "${folderName || fileNames[0]}" on this PC…`);
+  let r;
+  await busy(async () => { r = await api('/api/locate', { folder: folderName, files: fileNames }); });
+  if (!r) return;
+  let path = r.matches[0];
+  if (!r.matches.length) {
+    return message("Couldn't find that folder",
+      `I couldn't find "${folderName || fileNames[0]}" in OneDrive Pictures, Desktop, Documents, Downloads or the SD card.\n\n` +
+      'Use Open Folder… instead to pick it.');
+  }
+  if (r.matches.length > 1) {
+    path = await choose('Which folder?', 'More than one folder matches. Pick the one you dropped:', r.matches);
+    if (!path) return;
+  }
+  $('folderPath').value = path;
+  localStorage.setItem('photoFolder', path);
+  if ($('flatten').classList.contains('active')) {
+    $('folderPath').dispatchEvent(new Event('input'));
+    return toast('Folder chosen. Click Preview.');
+  }
+  await openFolderAt(startAt);
+}
+for (const type of ['dragenter', 'dragover']) {
+  window.addEventListener(type, e => {
+    if (![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+    $('strip').classList.add('dragover');
+  });
+}
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) $('strip').classList.remove('dragover'); });
+window.addEventListener('drop', e => {
+  e.preventDefault(); $('strip').classList.remove('dragover');
+  if (e.dataTransfer && e.dataTransfer.files.length) handleDrop(e.dataTransfer);
+});
+
 async function openFolderAt(startAt) {
   await openFolder();
   if (startAt) {
@@ -248,6 +327,10 @@ $('folderPath').addEventListener('keydown', e => { if (e.key === 'Enter') openFo
 
 function buildStrip() {
   const strip = $('strip'); strip.innerHTML = '';
+  if (!state.files.length) {
+    strip.innerHTML = '<div class="drophint">Drag a folder of photos here to open it</div>';
+    return;
+  }
   state.files.forEach((f, i) => {
     const b = document.createElement('button');
     b.className = 'thumb'; b.title = f.name;
